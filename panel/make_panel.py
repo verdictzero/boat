@@ -18,6 +18,7 @@ BOLT_D, INSET = 4.0, 8.0
 PITCH = H / 12
 CLEAR = 5.0                  # min gap between a bolt hole edge and any cutout
 BUTTON_GROW = 1.10           # button-area cutouts are 10 % larger than measured
+PLATE_WIDEN = 1.15           # centre cutout is 15 % longer along the panel's length
 
 def sc(p):
     return (p[0] * SX, p[1] * SY)
@@ -34,6 +35,8 @@ def grow(rect, k, anchor_right=False):
 
 # cutouts measured from the marker footprints in the photos (x0, y0, x1, y1), photo frame
 PLATE = (*sc((85, 203)), *sc((147, 299)))                                   # centre plate
+_pc, _ph = (PLATE[1] + PLATE[3]) / 2, (PLATE[3] - PLATE[1]) / 2 * PLATE_WIDEN
+PLATE = (PLATE[0], _pc - _ph, PLATE[2], _pc + _ph)                          # widened along the panel's length
 EDGE = grow((*sc((183, 33.5)), W, 134 * SY), BUTTON_GROW, anchor_right=True)  # button area, open to edge
 SLOT = grow((*sc((103.5, 331)), *sc((168.2, 436))), BUTTON_GROW)             # button area, squared up
 EDGE = (EDGE[0], EDGE[1], W + 1, EDGE[3])
