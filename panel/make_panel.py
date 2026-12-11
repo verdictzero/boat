@@ -18,7 +18,7 @@ CLEAR = 5.0                  # min gap between a bolt hole edge and any cutout
 CUTOUTS = [
     [(85, 203), (147, 203), (147, 299), (85, 299)],                    # centre plate, 62 x 96
     [(183, 33.5), (W + 1, 33.5), (W + 1, 134), (183, 134)],            # right-edge rectangle (open to edge)
-    [(95.5, 347.5), (155.9, 324.3), (189.2, 411.1), (128.8, 434.3)],   # tilted, 64.7 x 93
+    [(110.0, 331.0), (174.7, 331.0), (174.7, 424.0), (110.0, 424.0)],  # was tilted ~21 deg; squared up, 64.7 x 93, top on the seam
 ]
 
 panel = Polygon([(NOTCH, 0), (W, 0), (W, H), (NOTCH, H), (NOTCH, H - NOTCH),
@@ -70,7 +70,12 @@ def rings(poly):
     for ring in [poly.exterior] + list(poly.interiors):
         yield [(round(x, 4), round(y, 4)) for x, y in ring.coords[:-1]]
 
-pieces = [panel.intersection(box(-5, i * PIECE, W + 5, (i + 1) * PIECE)) for i in range(3)]
+def poly_only(g):            # drop zero-area slivers where a cutout edge lies on a seam
+    parts = [p for p in getattr(g, 'geoms', [g]) if p.geom_type == 'Polygon' and p.area > 1]
+    assert len(parts) == 1
+    return parts[0]
+
+pieces = [poly_only(panel.intersection(box(-5, i * PIECE, W + 5, (i + 1) * PIECE))) for i in range(3)]
 assert all(p.geom_type == 'Polygon' for p in pieces)
 
 def new_doc():
