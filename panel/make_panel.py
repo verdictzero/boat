@@ -41,8 +41,8 @@ SEAMS = (PIECE, 2 * PIECE)
 def on_seam(p):
     return any(abs(p[1] - s) < 1e-6 for s in SEAMS)
 
-def rot(p):                  # 90 deg CCW, shifted back into +x
-    return (H - p[1], p[0])
+def rot(p):                  # 90 deg CCW, then mirrored left-right
+    return (p[1], p[0])
 
 def fillet(ring, r):
     """ring: list of (x,y) (closed implied). Returns LWPOLYLINE points (x,y,bulge)."""
@@ -87,7 +87,7 @@ def emit(msp, idx, dx=0.0):
     for ring in rings(pieces[idx]):
         pts = []
         for x, y, b in fillet(ring, R):
-            X, Y = rot((x, y)); pts.append((X + dx, Y, b))   # rotation preserves bulge sign
+            X, Y = rot((x, y)); pts.append((X + dx, Y, -b))  # mirroring reverses arc direction
         msp.add_lwpolyline(pts, format='xyb', close=True, dxfattribs={'layer': 'CUT_OUTLINE'})
     n = 0
     for b in bolts:
@@ -97,16 +97,16 @@ def emit(msp, idx, dx=0.0):
 
 d = new_doc(); total = sum(emit(d.modelspace(), i) for i in range(3)); d.saveas('panel_assembled.dxf')
 assert total == len(bolts)
-# cut layout: same order as assembled (piece 3 on the left), 10 mm gaps
+# cut layout: same order as assembled, 10 mm gaps
 d = new_doc()
 for i in range(3):
-    emit(d.modelspace(), i, dx=(2 - i) * 10.0)
+    emit(d.modelspace(), i, dx=i * 10.0)
 d.saveas('panel_3pieces_cut.dxf')
 print('bolt holes:', len(bolts))
 
 # one file per piece, each with its lower-left bounding-box corner at (0, 0)
 from ezdxf import bbox
-for name, idx in (('panel_1_left', 2), ('panel_2_middle', 1), ('panel_3_right', 0)):
+for name, idx in (('panel_1_left', 0), ('panel_2_middle', 1), ('panel_3_right', 2)):
     d = new_doc(); m = d.modelspace(); emit(m, idx)
     ext = bbox.extents(m)
     for e in m:
