@@ -18,7 +18,7 @@ CLEAR = 5.0                  # min gap between a bolt hole edge and any cutout
 CUTOUTS = [
     [(85, 203), (147, 203), (147, 299), (85, 299)],                    # centre plate, 62 x 96
     [(183, 33.5), (W + 1, 33.5), (W + 1, 134), (183, 134)],            # right-edge rectangle (open to edge)
-    [(110.0, 331.0), (174.7, 331.0), (174.7, 424.0), (110.0, 424.0)],  # was tilted ~21 deg; squared up, 64.7 x 93, top on the seam
+    [(103.5, 331.0), (168.2, 331.0), (168.2, 436.0), (103.5, 436.0)],  # was tilted ~21 deg; squared up, centred on its two holes, runs 12 mm past the seam
 ]
 
 panel = Polygon([(NOTCH, 0), (W, 0), (W, H), (NOTCH, H), (NOTCH, H - NOTCH),
