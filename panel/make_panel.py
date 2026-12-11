@@ -1,76 +1,100 @@
 #!/usr/bin/env python3
 """Generate laser-cut DXFs for the panel traced from photos (units: mm).
-Origin = bottom-left of the outline as photographed (notched corners on the left)."""
+Geometry is defined in the as-photographed frame (origin bottom-left, notched
+corners on the left) and then rotated 90 deg CCW for output."""
+import math
 import ezdxf
+from shapely.geometry import Polygon, Point, box
+from shapely.geometry.polygon import orient
 
-W, H = 236.5, 636.0          # overall outline
-NOTCH = 35.0                 # square inset notch replacing each rounded corner
-PIECE = H / 3                # 212 mm per piece
-JOG = (80.0, 152.0, 200.0)   # seam 1 steps down to y=200 between these x's (clears plate bolts)
-BOLT_D, INSET = 4.0, 8.0     # perimeter bolt holes
-PITCH = 53.0
+W, H = 236.5, 636.0          # overall outline (as photographed: W across, H long)
+NOTCH = 35.0                 # square inset notch at the two left corners
+PIECE = H / 3                # 212 mm per piece, straight seams
+R = 5.0                      # fillet radius on every corner (seam ends stay square)
+BOLT_D, INSET, PITCH = 4.0, 8.0, 53.0
+CLEAR = 5.0                  # min gap between a bolt hole edge and any cutout
 
-# --- features measured from the photos ---
-PLATE_BOLTS = [(94.5, 291.0), (137.5, 291.0), (94.5, 209.5), (137.5, 209.5)]  # 43 x 81.5 pattern
-PLATE_BOLT_D = 4.0
-PLATE_HOLE = ((115.5, 250.5), 28.0)
-BIG_HOLES = [(208.5, 56.5), (208.5, 107.0), (143.0, 401.3), (128.8, 359.6)]   # quarter-marked holes
-BIG_D = 25.4
-# marker footprints (reference only)
-FOOT = [
-    [(85, 203), (147, 203), (147, 299), (85, 299)],
-    [(183, 33.5), (W, 33.5), (W, 134), (183, 134)],
-    [(95.5, 347.5), (155.9, 324.3), (189.2, 411.1), (128.8, 434.3)],  # 64.7 x 93, tilted ~21 deg
+# cutouts measured from the marker footprints in the photos
+CUTOUTS = [
+    [(85, 203), (147, 203), (147, 299), (85, 299)],                    # centre plate, 62 x 96
+    [(183, 33.5), (W + 1, 33.5), (W + 1, 134), (183, 134)],            # right-edge rectangle (open to edge)
+    [(95.5, 347.5), (155.9, 324.3), (189.2, 411.1), (128.8, 434.3)],   # tilted, 64.7 x 93
 ]
 
-x0, x1, yj = JOG
-pieces = [
-    [(NOTCH, 0), (W, 0), (W, PIECE), (x1, PIECE), (x1, yj), (x0, yj), (x0, PIECE), (0, PIECE), (0, NOTCH), (NOTCH, NOTCH)],
-    [(0, PIECE), (x0, PIECE), (x0, yj), (x1, yj), (x1, PIECE), (W, PIECE), (W, 2 * PIECE), (0, 2 * PIECE)],
-    [(0, 2 * PIECE), (W, 2 * PIECE), (W, H), (NOTCH, H), (NOTCH, H - NOTCH), (0, H - NOTCH)],
-]
+panel = Polygon([(NOTCH, 0), (W, 0), (W, H), (NOTCH, H), (NOTCH, H - NOTCH),
+                 (0, H - NOTCH), (0, NOTCH), (NOTCH, NOTCH)])
+cuts = [Polygon(c) for c in CUTOUTS]
+for c in cuts:
+    panel = panel.difference(c)
 
 ys = [PITCH / 2 + PITCH * k for k in range(12)]
 xs = [61.5, 117.0, 172.5]
 bolts = [(W - INSET, y) for y in ys] + [(INSET, y) for y in ys[1:-1]]
 bolts += [(x, INSET) for x in xs] + [(x, H - INSET) for x in xs]
 bolts += [(NOTCH + INSET, NOTCH + INSET), (NOTCH + INSET, H - NOTCH - INSET)]
+bolts += [(183 - INSET, 57.25), (183 - INSET, 110.25)]                 # alongside the right-edge cutout
+bolts = [b for b in bolts
+         if all(Point(b).distance(c) >= CLEAR + BOLT_D / 2 for c in cuts)
+         and panel.contains(Point(b))]
 
-def inside(poly, p):
-    x, y = p; c = False
-    for (ax, ay), (bx, by) in zip(poly, poly[1:] + poly[:1]):
-        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
-            c = not c
-    return c
+SEAMS = (PIECE, 2 * PIECE)
+def on_seam(p):
+    return any(abs(p[1] - s) < 1e-6 for s in SEAMS)
 
-circles = [(p, BOLT_D) for p in bolts] + [(p, PLATE_BOLT_D) for p in PLATE_BOLTS]
-circles += [PLATE_HOLE] + [(p, BIG_D) for p in BIG_HOLES]
+def rot(p):                  # 90 deg CCW, shifted back into +x
+    return (H - p[1], p[0])
+
+def fillet(ring, r):
+    """ring: list of (x,y) (closed implied). Returns LWPOLYLINE points (x,y,bulge)."""
+    n = len(ring); out = []
+    for i in range(n):
+        p0, p1, p2 = ring[i - 1], ring[i], ring[(i + 1) % n]
+        if on_seam(p1):
+            out.append((p1[0], p1[1], 0.0)); continue
+        a = (p0[0] - p1[0], p0[1] - p1[1]); b = (p2[0] - p1[0], p2[1] - p1[1])
+        la, lb = math.hypot(*a), math.hypot(*b)
+        ang = math.acos(max(-1, min(1, (a[0] * b[0] + a[1] * b[1]) / (la * lb))))
+        t = r / math.tan(ang / 2)
+        lim_a = la if on_seam(p0) else la / 2
+        lim_b = lb if on_seam(p2) else lb / 2
+        t = min(t, lim_a, lim_b)
+        cross = a[0] * b[1] - a[1] * b[0]          # >0 => right turn (travelling p0->p1->p2)
+        bulge = math.tan((math.pi - ang) / 4) * (-1 if cross > 0 else 1)
+        s = (p1[0] + a[0] / la * t, p1[1] + a[1] / la * t)
+        e = (p1[0] + b[0] / lb * t, p1[1] + b[1] / lb * t)
+        out.append((s[0], s[1], bulge)); out.append((e[0], e[1], 0.0))
+    return out
+
+def rings(poly):
+    poly = orient(poly)
+    for ring in [poly.exterior] + list(poly.interiors):
+        yield [(round(x, 4), round(y, 4)) for x, y in ring.coords[:-1]]
+
+pieces = [panel.intersection(box(-5, i * PIECE, W + 5, (i + 1) * PIECE)) for i in range(3)]
+assert all(p.geom_type == 'Polygon' for p in pieces)
 
 def new_doc():
     d = ezdxf.new('R2010'); d.units = ezdxf.units.MM
-    d.layers.add('CUT_OUTLINE', color=1); d.layers.add('CUT_HOLES', color=3); d.layers.add('REFERENCE', color=5)
+    d.layers.add('CUT_OUTLINE', color=1); d.layers.add('CUT_HOLES', color=3)
     return d
 
-def emit(msp, idx, dx=0.0, dy=0.0):
-    poly = pieces[idx]
-    msp.add_lwpolyline([(x + dx, y + dy) for x, y in poly], close=True, dxfattribs={'layer': 'CUT_OUTLINE'})
+def emit(msp, idx, dx=0.0):
+    for ring in rings(pieces[idx]):
+        pts = []
+        for x, y, b in fillet(ring, R):
+            X, Y = rot((x, y)); pts.append((X + dx, Y, b))   # rotation preserves bulge sign
+        msp.add_lwpolyline(pts, format='xyb', close=True, dxfattribs={'layer': 'CUT_OUTLINE'})
     n = 0
-    for (c, d) in circles:
-        if inside(poly, c):
-            msp.add_circle((c[0] + dx, c[1] + dy), d / 2, dxfattribs={'layer': 'CUT_HOLES'}); n += 1
+    for b in bolts:
+        if idx * PIECE <= b[1] < (idx + 1) * PIECE:
+            X, Y = rot(b); msp.add_circle((X + dx, Y), BOLT_D / 2, dxfattribs={'layer': 'CUT_HOLES'}); n += 1
     return n
 
-# 1) assembled view (with marker footprints for reference)
-d = new_doc(); m = d.modelspace(); total = sum(emit(m, i) for i in range(3))
-for f in FOOT:
-    m.add_lwpolyline(f, close=True, dxfattribs={'layer': 'REFERENCE'})
-d.saveas('panel_assembled.dxf')
-assert total == len(circles), (total, len(circles))
-
-# 2) cut layout: three pieces side by side, 10 mm apart
-d = new_doc(); m = d.modelspace()
+d = new_doc(); total = sum(emit(d.modelspace(), i) for i in range(3)); d.saveas('panel_assembled.dxf')
+assert total == len(bolts)
+# cut layout: same order as assembled (piece 3 on the left), 10 mm gaps
+d = new_doc()
 for i in range(3):
-    ymin = min(y for _, y in pieces[i])
-    emit(m, i, dx=i * (W + 10), dy=-ymin)
+    emit(d.modelspace(), i, dx=(2 - i) * 10.0)
 d.saveas('panel_3pieces_cut.dxf')
-print('holes:', total, 'perimeter bolts:', len(bolts))
+print('bolt holes:', len(bolts))
