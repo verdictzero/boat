@@ -103,3 +103,13 @@ for i in range(3):
     emit(d.modelspace(), i, dx=(2 - i) * 10.0)
 d.saveas('panel_3pieces_cut.dxf')
 print('bolt holes:', len(bolts))
+
+# one file per piece, each with its lower-left bounding-box corner at (0, 0)
+from ezdxf import bbox
+for name, idx in (('panel_1_left', 2), ('panel_2_middle', 1), ('panel_3_right', 0)):
+    d = new_doc(); m = d.modelspace(); emit(m, idx)
+    ext = bbox.extents(m)
+    for e in m:
+        e.translate(-ext.extmin.x, -ext.extmin.y, 0)
+    d.saveas(name + '.dxf')
+    print(name, 'size %.1f x %.1f mm' % (ext.size.x, ext.size.y), 'entities', len(m))
