@@ -1,38 +1,58 @@
 #!/usr/bin/env python3
 """Generate laser-cut DXFs for the panel traced from photos (units: mm).
 Geometry is defined in the as-photographed frame (origin bottom-left, notched
-corners on the left) and then rotated 90 deg CCW for output."""
+corners on the left), then rotated 90 deg CCW and mirrored left-right for output."""
 import math
 import ezdxf
 from shapely.geometry import Polygon, Point, box
 from shapely.geometry.polygon import orient
 
-W, H = 236.5, 636.0          # overall outline (as photographed: W across, H long)
+IN = 25.4
+W0, H0 = 236.5, 636.0        # outline as measured from the photos
+W, H = 9.125 * IN, 24.75 * IN  # target envelope: 231.775 x 628.65 mm (9 1/8 x 24 3/4 in)
+SX, SY = W / W0, H / H0      # measured positions are scaled per axis to fit the envelope
 NOTCH = 35.0                 # square inset notch at the two left corners
-PIECE = H / 3                # 212 mm per piece, straight seams
+PIECE = H / 3                # 209.55 mm (8 1/4 in) per piece, straight seams
 R = 5.0                      # fillet radius on every corner (seam ends stay square)
-BOLT_D, INSET, PITCH = 4.0, 8.0, 53.0
+BOLT_D, INSET = 4.0, 8.0
+PITCH = H / 12
 CLEAR = 5.0                  # min gap between a bolt hole edge and any cutout
+BUTTON_GROW = 1.10           # button-area cutouts are 10 % larger than measured
 
-# cutouts measured from the marker footprints in the photos
-CUTOUTS = [
-    [(85, 203), (147, 203), (147, 299), (85, 299)],                    # centre plate, 62 x 96
-    [(183, 33.5), (W + 1, 33.5), (W + 1, 134), (183, 134)],            # right-edge rectangle (open to edge)
-    [(103.5, 331.0), (168.2, 331.0), (168.2, 436.0), (103.5, 436.0)],  # was tilted ~21 deg; squared up, centred on its two holes, runs 12 mm past the seam
-]
+def sc(p):
+    return (p[0] * SX, p[1] * SY)
+
+def grow(rect, k, anchor_right=False):
+    """Scale an axis-aligned rect (x0, y0, x1, y1) by k about its centre.
+    anchor_right keeps x1 fixed (cutout open to the panel edge)."""
+    x0, y0, x1, y1 = rect
+    cy, hy = (y0 + y1) / 2, (y1 - y0) / 2 * k
+    if anchor_right:
+        return (x1 - (x1 - x0) * k, cy - hy, x1, cy + hy)
+    cx, hx = (x0 + x1) / 2, (x1 - x0) / 2 * k
+    return (cx - hx, cy - hy, cx + hx, cy + hy)
+
+# cutouts measured from the marker footprints in the photos (x0, y0, x1, y1), photo frame
+PLATE = (*sc((85, 203)), *sc((147, 299)))                                   # centre plate
+EDGE = grow((*sc((183, 33.5)), W, 134 * SY), BUTTON_GROW, anchor_right=True)  # button area, open to edge
+SLOT = grow((*sc((103.5, 331)), *sc((168.2, 436))), BUTTON_GROW)             # button area, squared up
+EDGE = (EDGE[0], EDGE[1], W + 1, EDGE[3])
+CUTOUTS = [PLATE, EDGE, SLOT]
 
 panel = Polygon([(NOTCH, 0), (W, 0), (W, H), (NOTCH, H), (NOTCH, H - NOTCH),
                  (0, H - NOTCH), (0, NOTCH), (NOTCH, NOTCH)])
-cuts = [Polygon(c) for c in CUTOUTS]
+cuts = [box(*c) for c in CUTOUTS]
 for c in cuts:
     panel = panel.difference(c)
 
 ys = [PITCH / 2 + PITCH * k for k in range(12)]
-xs = [61.5, 117.0, 172.5]
+xs = [61.5 * SX, 117.0 * SX, 172.5 * SX]
 bolts = [(W - INSET, y) for y in ys] + [(INSET, y) for y in ys[1:-1]]
 bolts += [(x, INSET) for x in xs] + [(x, H - INSET) for x in xs]
 bolts += [(NOTCH + INSET, NOTCH + INSET), (NOTCH + INSET, H - NOTCH - INSET)]
-bolts += [(183 - INSET, 57.25), (183 - INSET, 110.25)]                 # alongside the right-edge cutout
+ec = (EDGE[1] + EDGE[3]) / 2
+bolts += [(EDGE[0] - INSET, ec - PITCH / 2), (EDGE[0] - INSET, ec + PITCH / 2)]  # alongside the edge cutout
+bolts += [(W - INSET, EDGE[1] / 2)]                                   # corner tab beside the edge cutout
 bolts = [b for b in bolts
          if all(Point(b).distance(c) >= CLEAR + BOLT_D / 2 for c in cuts)
          and panel.contains(Point(b))]
@@ -113,3 +133,6 @@ for name, idx in (('panel_1_left', 0), ('panel_2_middle', 1), ('panel_3_right', 
         e.translate(-ext.extmin.x, -ext.extmin.y, 0)
     d.saveas(name + '.dxf')
     print(name, 'size %.1f x %.1f mm' % (ext.size.x, ext.size.y), 'entities', len(m))
+
+for nm, c in (('plate', PLATE), ('edge button area', EDGE), ('slot button area', SLOT)):
+    print(nm, 'x %.1f..%.1f  y %.1f..%.1f  (%.1f x %.1f)' % (c[0], min(c[2], W), c[1], c[3], min(c[2], W) - c[0], c[3] - c[1]))

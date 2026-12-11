@@ -8,7 +8,8 @@ from ezdxf import path as ep
 # existing holes measured from the photos (as-photographed frame), shown dashed in the preview only
 HOLES = [((94.5, 291), 4), ((137.5, 291), 4), ((94.5, 209.5), 4), ((137.5, 209.5), 4), ((115.5, 250.5), 28),
          ((208.5, 56.5), 25.4), ((208.5, 107.0), 25.4), ((143.0, 401.3), 25.4), ((128.8, 359.6), 25.4)]
-rot = lambda p: (p[1], p[0])
+SX, SY = 9.125 * 25.4 / 236.5, 24.75 * 25.4 / 636.0   # same per-axis scaling as make_panel.py
+rot = lambda p: (p[1] * SY, p[0] * SX)
 
 def draw(ax, f):
     d = ezdxf.readfile(f); assert not d.audit().errors
