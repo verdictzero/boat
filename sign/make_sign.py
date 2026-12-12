@@ -111,6 +111,15 @@ def merge(*parts):
             out[key] += p.get(key, [])
     return out
 
+def save_tight(d, path):
+    """Save with header extents and drawing limits set to the exact geometry bounds (no padding)."""
+    from ezdxf import bbox as _bb
+    e = _bb.extents(d.modelspace())
+    lo = (round(e.extmin.x, 6) + 0.0, round(e.extmin.y, 6) + 0.0); hi = (round(e.extmax.x, 6), round(e.extmax.y, 6))
+    d.header['$EXTMIN'] = (*lo, 0); d.header['$EXTMAX'] = (*hi, 0)
+    d.header['$LIMMIN'] = lo; d.header['$LIMMAX'] = hi
+    d.saveas(path)
+
 def build(content, name):
     d = ezdxf.new('R2010'); d.units = ezdxf.units.MM; m = d.modelspace()
     d.layers.add('CUT', color=1)
@@ -120,7 +129,7 @@ def build(content, name):
     for c in holes:
         m.add_circle(c, HOLE_D / 2, dxfattribs={'layer': 'CUT'})
     # the DXF carries cut geometry only (outline + bolt holes); artwork goes out as an image, see artwork()
-    d.saveas(os.path.join(HERE, name + '.dxf'))
+    save_tight(d, os.path.join(HERE, name + '.dxf'))
     assert not ezdxf.readfile(os.path.join(HERE, name + '.dxf')).audit().errors
 
 def draw(ax, content):

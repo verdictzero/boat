@@ -101,6 +101,15 @@ def poly_only(g):            # drop zero-area slivers where a cutout edge lies o
 pieces = [poly_only(panel.intersection(box(-5, i * PIECE, W + 5, (i + 1) * PIECE))) for i in range(3)]
 assert all(p.geom_type == 'Polygon' for p in pieces)
 
+def save_tight(d, path):
+    """Save with header extents and drawing limits set to the exact geometry bounds (no padding)."""
+    from ezdxf import bbox as _bb
+    e = _bb.extents(d.modelspace())
+    lo = (round(e.extmin.x, 6) + 0.0, round(e.extmin.y, 6) + 0.0); hi = (round(e.extmax.x, 6), round(e.extmax.y, 6))
+    d.header['$EXTMIN'] = (*lo, 0); d.header['$EXTMAX'] = (*hi, 0)
+    d.header['$LIMMIN'] = lo; d.header['$LIMMAX'] = hi
+    d.saveas(path)
+
 def new_doc():
     d = ezdxf.new('R2010'); d.units = ezdxf.units.MM
     d.layers.add('CUT_OUTLINE', color=1); d.layers.add('CUT_HOLES', color=3)
@@ -118,13 +127,13 @@ def emit(msp, idx, dx=0.0):
             X, Y = rot(b); msp.add_circle((X + dx, Y), BOLT_D / 2, dxfattribs={'layer': 'CUT_HOLES'}); n += 1
     return n
 
-d = new_doc(); total = sum(emit(d.modelspace(), i) for i in range(3)); d.saveas('panel_assembled.dxf')
+d = new_doc(); total = sum(emit(d.modelspace(), i) for i in range(3)); save_tight(d, 'panel_assembled.dxf')
 assert total == len(bolts)
 # cut layout: same order as assembled, 10 mm gaps
 d = new_doc()
 for i in range(3):
     emit(d.modelspace(), i, dx=i * 10.0)
-d.saveas('panel_3pieces_cut.dxf')
+save_tight(d, 'panel_3pieces_cut.dxf')
 print('bolt holes:', len(bolts))
 
 # one file per piece, each with its lower-left bounding-box corner at (0, 0)
@@ -134,7 +143,7 @@ for name, idx in (('panel_1_left', 0), ('panel_2_middle', 1), ('panel_3_right', 
     ext = bbox.extents(m)
     for e in m:
         e.translate(-ext.extmin.x, -ext.extmin.y, 0)
-    d.saveas(name + '.dxf')
+    save_tight(d, name + '.dxf')
     print(name, 'size %.1f x %.1f mm' % (ext.size.x, ext.size.y), 'entities', len(m))
 
 for nm, c in (('plate', PLATE), ('edge button area', EDGE), ('slot button area', SLOT)):
