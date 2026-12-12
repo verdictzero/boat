@@ -41,7 +41,9 @@ SXP, SYP = PH / 236.5, PW / 636.0              # same per-axis scaling as panel/
 pm = lambda p: (p[1] * SYP, p[0] * SXP)        # photo frame -> drawn frame
 BUTTONS = sorted(pm(p) for p in [(208.5, 56.5), (208.5, 107.0), (143.0, 401.3), (128.8, 359.6)])
 BUTTON_D = 25.4
-EXTRAS = [(pm((115.5, 250.5)), 28.0)] + [(pm(p), 4.0) for p in [(94.5, 291), (137.5, 291), (94.5, 209.5), (137.5, 209.5)]]
+STICK, STICK_D = pm((115.5, 250.5)), 28.0     # stick hole (its mounting bolts are not drawn)
+ARROW_R0, ARROW_R1 = 4.4, 9.0                  # arrows run between these radii from the stick centre (sign mm)
+ARROW_SHAFT, ARROW_HEAD_W, ARROW_HEAD_L = 0.8, 2.2, 2.2
 
 SHOW_SEAMS = False                             # draw the panel as one contiguous piece
 DIAG_W = 89.0                                  # drawn width of the schematic on the sign
@@ -74,7 +76,7 @@ def build(highlight=None, name='caution_panel'):
     for g in getattr(black, 'geoms', [black]):
         for ring in [g.exterior] + list(g.interiors):
             m.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={'layer': 'ENGRAVE'})
-    score, fills, circles = [], [], []
+    score, fills, circles, arrows = [], [], [], []
     if highlight is not None:
         for g in getattr(whole, 'geoms', [whole]):
             for ring in [g.exterior] + list(g.interiors):
@@ -82,8 +84,17 @@ def build(highlight=None, name='caution_panel'):
         if SHOW_SEAMS:
             for s_ in seams:
                 score += [(pts, False) for pts in lines_of(s_)]
-        for c, dia in EXTRAS:
-            circles.append((tp(c), dia / 2 * K, 'SCORE'))
+        sc_, sr = tp(STICK), STICK_D / 2 * K
+        if highlight == 'stick':
+            fills.append((sc_, sr)); circles.append((sc_, sr, 'ENGRAVE')); circles.append((sc_, sr + 1.6, 'SCORE'))
+            for k in range(8):
+                a = k * math.pi / 4; ux, uy = math.cos(a), math.sin(a); vx, vy = -uy, ux
+                P = lambda r, o: (sc_[0] + ux * r + vx * o, sc_[1] + uy * r + vy * o)
+                rb = ARROW_R1 - ARROW_HEAD_L
+                arrows.append([P(ARROW_R0, -ARROW_SHAFT / 2), P(rb, -ARROW_SHAFT / 2), P(rb, -ARROW_HEAD_W / 2), P(ARROW_R1, 0),
+                               P(rb, ARROW_HEAD_W / 2), P(rb, ARROW_SHAFT / 2), P(ARROW_R0, ARROW_SHAFT / 2)])
+        else:
+            circles.append((sc_, sr, 'SCORE'))
         for i, c in enumerate(BUTTONS):
             if i == highlight:
                 fills.append((tp(c), BUTTON_D / 2 * K))            # solid engraved disc
@@ -95,8 +106,10 @@ def build(highlight=None, name='caution_panel'):
             m.add_lwpolyline(pts, close=closed, dxfattribs={'layer': 'SCORE'})
         for c, r, layer in circles:
             m.add_circle(c, r, dxfattribs={'layer': layer})
+        for pts in arrows:
+            m.add_lwpolyline(pts, close=True, dxfattribs={'layer': 'ENGRAVE'})
     d.saveas(name + '.dxf')
-    return score, fills, circles
+    return score, fills, circles, arrows
 
 import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -114,7 +127,9 @@ def draw(ax, content):
         patch(g, fc='black', ec='none')
     for c in holes:
         ax.add_patch(Circle(c, HOLE_D / 2, fc='#dddddd', ec='red', lw=1.2))
-    score, fills, circles = content
+    score, fills, circles, arrows = content
+    for pts in arrows:
+        ax.add_patch(plt.Polygon(pts, fc='black', ec='none', zorder=5))
     for pts, closed in score:
         q = np.array(pts + pts[:1] if closed else pts); ax.plot(q[:, 0], q[:, 1], color='#1f4fd0', lw=0.9)
     for c, r in fills:
@@ -124,15 +139,15 @@ def draw(ax, content):
             ax.add_patch(Circle(c, r, fill=False, ec='#1f4fd0', lw=0.9))
     ax.set_xlim(-5, W + 5); ax.set_ylim(-5, H + 5); ax.set_aspect('equal'); ax.axis('off')
 
-variants = [(None, 'caution_panel')] + [(i, 'caution_panel_button_%d' % (i + 1)) for i in range(len(BUTTONS))]
+variants = [(None, 'caution_panel')] + [(i, 'caution_panel_button_%d' % (i + 1)) for i in range(len(BUTTONS))] + [('stick', 'caution_panel_stick')]
 contents = []
 for hl, name in variants:
     content = build(hl, name); contents.append(content)
     fig, ax = plt.subplots(figsize=(5, 7.3)); draw(ax, content)
     fig.savefig(name + '.png', dpi=170, bbox_inches='tight', facecolor='#f4f4f4'); plt.close(fig)
-fig, axs = plt.subplots(1, 4, figsize=(16, 6.2))
+fig, axs = plt.subplots(1, 5, figsize=(20, 6.2))
 for ax, content, (hl, name) in zip(axs, contents[1:], variants[1:]):
-    draw(ax, content); ax.set_title('Button %d' % (hl + 1), fontsize=12)
+    draw(ax, content); ax.set_title('Stick' if hl == 'stick' else 'Button %d' % (hl + 1), fontsize=12)
 fig.savefig('caution_panel_buttons_overview.png', dpi=110, bbox_inches='tight', facecolor='#f4f4f4')
 print('schematic %.1f x %.1f mm, scale 1:%.2f, button drawn at %.2f mm dia' % (DIAG_W, PH * K, 1 / K, BUTTON_D * K))
 print('buttons (drawn frame, mm):', [tuple(round(v, 1) for v in b_) for b_ in BUTTONS])
