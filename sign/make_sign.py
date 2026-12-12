@@ -66,7 +66,10 @@ def schematic(ox, oy, k, highlight, min_halo=0.0):
     f = k / K0; halo = max(HALO * f, min_halo)
     score, fills, circles, polys = [], [], [], []
     for g in getattr(whole, 'geoms', [whole]):
-        for ring in [g.exterior] + list(g.interiors):
+        score.append(([tp(c) for c in g.exterior.coords][:-1], True))
+        for ring in g.interiors:
+            if highlight == 'stick' and Polygon(ring).contains(Point(STICK)):
+                continue                      # no box around the stick when the arrows are drawn
             score.append(([tp(c) for c in ring.coords][:-1], True))
     sc_, sr = tp(STICK), STICK_D / 2 * k
     if highlight == 'stick':
@@ -206,7 +209,7 @@ ITEMS = [('Start Button', 'Inserts a coin and starts the game.', 0),
          ('B Button', 'Action 2 input for games.', 3)]
 X0, X1 = B_IN + 3.5, W - B_IN - 3.5            # usable text column inside the inner stroke
 Y_TOP, Y_BOT = H - B_IN - 4.0, B_IN + 4.0
-TITLE_CAP, HEAD_CAP, BODY_CAP = 7.0, 3.2, 2.5
+TITLE_CAP, HEAD_CAP, BODY_CAP = 7.0, 3.6, 3.1
 SCH_W = 42.0; KS = SCH_W / PW; SCH_H = PH * KS
 parts = []
 tw = text_polys('INSTRUCTIONS', 0, 0, TITLE_CAP, font=TITLE_FONT)[1]
