@@ -87,7 +87,7 @@ def schematic(ox, oy, k, highlight, min_halo=0.0):
 
 def text_polys(s, x, y, cap, font=None, weight='normal'):
     """Outline polygons for s with its baseline starting at (x, y) and the given cap height. Returns (polys, width)."""
-    fp = FontProperties(fname=font) if font else FontProperties(family='DejaVu Serif', weight=weight)
+    fp = FontProperties(fname=font) if font else FontProperties(family='DejaVu Sans', weight=weight)
     ref = TextPath((0, 0), 'H', size=100, prop=fp).get_extents().height
     sc = cap / ref
     tpth = TextPath((0, 0), s, size=100, prop=fp)
@@ -168,11 +168,11 @@ for hl, name in singles:
     save(schematic(OXC, OYC, K0, hl), name)
 
 # ---------- instructions plaque ----------
-ITEMS = [('START BUTTON', 'Inserts a coin and starts the game.', 0),
-         ('EXIT BUTTON', 'Exits back to the launcher.', 1),
-         ('JOYSTICK', 'Directional input for games.', 'stick'),
-         ('A BUTTON', 'Action 1 input for games.', 2),
-         ('B BUTTON', 'Action 2 input for games.', 3)]
+ITEMS = [('Start Button', 'Inserts a coin and starts the game.', 0),
+         ('Exit Button', 'Exits back to the launcher.', 1),
+         ('Joystick', 'Directional input for games.', 'stick'),
+         ('A Button', 'Action 1 input for games.', 2),
+         ('B Button', 'Action 2 input for games.', 3)]
 X0, X1 = B_IN + 3.5, W - B_IN - 3.5            # usable text column inside the inner stroke
 Y_TOP, Y_BOT = H - B_IN - 4.0, B_IN + 4.0
 TITLE_CAP, HEAD_CAP, BODY_CAP = 7.0, 3.2, 2.5
@@ -188,15 +188,15 @@ rows_top = rule_y - 0.6 - 3.5
 row_h = (rows_top - Y_BOT) / len(ITEMS)
 for n, (headline, body, hl) in enumerate(ITEMS):
     top = rows_top - n * row_h
-    parts.append(dict(polys=text_polys(headline, X0, top - HEAD_CAP, HEAD_CAP, font=TITLE_FONT)[0]))
+    parts.append(dict(polys=text_polys(headline, X0, top - HEAD_CAP, HEAD_CAP, weight='bold')[0]))
     sch_y = top - HEAD_CAP - 2.2 - SCH_H
     parts.append(schematic(X0, sch_y, KS, hl, min_halo=1.0))
     tx = X0 + SCH_W + 3.5
-    lines = wrap(body, BODY_CAP, X1 - tx, weight='bold')
+    lines = wrap(body, BODY_CAP, X1 - tx)
     lh = BODY_CAP * 1.65
     ty = sch_y + SCH_H / 2 + (len(lines) - 1) * lh / 2 - BODY_CAP / 2
     for i, ln in enumerate(lines):
-        parts.append(dict(polys=text_polys(ln, tx, ty - i * lh, BODY_CAP, weight='bold')[0]))
+        parts.append(dict(polys=text_polys(ln, tx, ty - i * lh, BODY_CAP)[0]))
     assert sch_y >= Y_BOT - 0.01 - (row_h - (HEAD_CAP + 2.2 + SCH_H)), 'rows overflow'
 print('title cap height %.2f mm, row height %.2f mm, schematic %.1f x %.1f mm' % (TITLE_CAP, row_h, SCH_W, SCH_H))
 save(merge(*parts), 'caution_panel_instructions', figsize=(7.5, 11), dpi=150)
