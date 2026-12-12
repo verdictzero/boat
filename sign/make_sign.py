@@ -11,7 +11,7 @@ HOLE_D, HOLE_IN = 4.0, 7.5   # corner holes, centre inset from each edge
 B_OUT, B_IN = 2.5, 12.5      # border band: inset of its outer and inner edge
 STROKE = 1.0                 # outer and inner stroke width
 STRIPE, PERIOD = 6.0, 12.0   # black stripe width and repeat, measured across the stripe (45 deg)
-HOLE_CLEAR = 1.5             # unengraved ring around each hole
+HOLE_CLEAR = 0               # unengraved ring around each hole (0 = border runs straight through)
 R_IN = 2.0                   # corner radius of the inner border edge
 
 panel = box(R, R, W - R, H - R).buffer(R, quad_segs=32)
@@ -26,8 +26,9 @@ stripes = unary_union([Polygon([(x, -1), (x + sw, -1), (x + sw + H + 2, H + 1), 
                        for x in [k * step for k in range(-int(H / step) - 3, int(W / step) + 3)]])
 holes = [(HOLE_IN, HOLE_IN), (W - HOLE_IN, HOLE_IN), (W - HOLE_IN, H - HOLE_IN), (HOLE_IN, H - HOLE_IN)]
 black = unary_union([stripes.intersection(band), strokes])
-for c in holes:
-    black = black.difference(Point(c).buffer(HOLE_D / 2 + HOLE_CLEAR, quad_segs=24))
+if HOLE_CLEAR:
+    for c in holes:
+        black = black.difference(Point(c).buffer(HOLE_D / 2 + HOLE_CLEAR, quad_segs=24))
 black = black.simplify(0.01)
 
 
