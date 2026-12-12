@@ -113,23 +113,13 @@ def merge(*parts):
 
 def build(content, name):
     d = ezdxf.new('R2010'); d.units = ezdxf.units.MM; m = d.modelspace()
-    d.layers.add('CUT', color=1); d.layers.add('ENGRAVE', color=7); d.layers.add('SCORE', color=5)
+    d.layers.add('CUT', color=1)
     b = math.tan(math.pi / 8)   # bulge for a 90-degree arc
     m.add_lwpolyline([(R, 0, 0), (W - R, 0, b), (W, R, 0), (W, H - R, b), (W - R, H, 0), (R, H, b), (0, H - R, 0), (0, R, b)],
                      format='xyb', close=True, dxfattribs={'layer': 'CUT'})
     for c in holes:
         m.add_circle(c, HOLE_D / 2, dxfattribs={'layer': 'CUT'})
-    for g in getattr(black, 'geoms', [black]):
-        for ring in [g.exterior] + list(g.interiors):
-            m.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={'layer': 'ENGRAVE'})
-    for pts, closed in content['score']:
-        m.add_lwpolyline(pts, close=closed, dxfattribs={'layer': 'SCORE'})
-    for c, r, layer in content['circles']:
-        m.add_circle(c, r, dxfattribs={'layer': layer})
-    for c, r in content['fills']:
-        m.add_circle(c, r, dxfattribs={'layer': 'ENGRAVE'})
-    for pts in content['polys']:
-        m.add_lwpolyline(pts, close=True, dxfattribs={'layer': 'ENGRAVE'})
+    # the DXF carries cut geometry only (outline + bolt holes); artwork goes out as an image, see artwork()
     d.saveas(os.path.join(HERE, name + '.dxf'))
     assert not ezdxf.readfile(os.path.join(HERE, name + '.dxf')).audit().errors
 
@@ -154,8 +144,31 @@ def draw(ax, content):
         patch(content['polys'], fc='black', ec='none', zorder=5)
     ax.set_xlim(-5, W + 5); ax.set_ylim(-5, H + 5); ax.set_aspect('equal'); ax.axis('off')
 
+def artwork(content, name, dpi=600, line_mm=0.25):
+    """Engrave artwork only, black on white, exactly W x H mm at the given dpi (no cut lines)."""
+    fig = plt.figure(figsize=(W / 25.4, H / 25.4)); ax = fig.add_axes([0, 0, 1, 1])
+    lw = line_mm / 25.4 * 72
+    def patch(rings, **kw):
+        v, c = [], []
+        for pts in rings:
+            pts = list(pts); v += pts + pts[:1]; c += [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1) + [Path.CLOSEPOLY]
+        ax.add_patch(PathPatch(Path(v, c), **kw))
+    for g in getattr(black, 'geoms', [black]):
+        patch([list(r.coords)[:-1] for r in [g.exterior] + list(g.interiors)], fc='black', ec='none')
+    for pts, closed in content['score']:
+        q = np.array(pts + pts[:1] if closed else pts); ax.plot(q[:, 0], q[:, 1], color='black', lw=lw)
+    for c, r in content['fills']:
+        ax.add_patch(Circle(c, r, fc='black', ec='none'))
+    for c, r, layer in content['circles']:
+        ax.add_patch(Circle(c, r, fill=False, ec='black', lw=lw))
+    if content['polys']:
+        patch(content['polys'], fc='black', ec='none')
+    ax.set_xlim(0, W); ax.set_ylim(0, H); ax.axis('off')
+    fig.savefig(os.path.join(HERE, name + '_artwork.png'), dpi=dpi, facecolor='white'); plt.close(fig)
+
 def save(content, name, figsize=(5, 7.3), dpi=170):
     build(content, name)
+    artwork(content, name)
     fig, ax = plt.subplots(figsize=figsize); draw(ax, content)
     fig.savefig(os.path.join(HERE, name + '.png'), dpi=dpi, bbox_inches='tight', facecolor='#f4f4f4'); plt.close(fig)
 
