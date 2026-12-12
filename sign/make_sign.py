@@ -164,11 +164,18 @@ def artwork(content, name, dpi=600, line_mm=0.25):
     if content['polys']:
         patch(content['polys'], fc='black', ec='none')
     ax.set_xlim(0, W); ax.set_ylim(0, H); ax.axis('off')
-    fig.savefig(os.path.join(HERE, name + '_artwork.png'), dpi=dpi, facecolor='white'); plt.close(fig)
+    out = os.path.join(HERE, name + '_artwork.png')
+    fig.savefig(out, dpi=dpi, facecolor='white'); plt.close(fig)
+    # crop to the exact bounds of the artwork (no white margin), keep the dpi so it imports at true size
+    from PIL import Image, ImageChops
+    im = Image.open(out).convert('L')
+    box_ = ImageChops.invert(im).point(lambda v: 255 if v > 8 else 0).getbbox()
+    im.crop(box_).save(out, dpi=(dpi, dpi))
+    return tuple(round((box_[i + 2] - box_[i]) / dpi * 25.4, 2) for i in (0, 1))
 
 def save(content, name, figsize=(5, 7.3), dpi=170):
     build(content, name)
-    artwork(content, name)
+    print(name, 'artwork size mm:', artwork(content, name))
     fig, ax = plt.subplots(figsize=figsize); draw(ax, content)
     fig.savefig(os.path.join(HERE, name + '.png'), dpi=dpi, bbox_inches='tight', facecolor='#f4f4f4'); plt.close(fig)
 
