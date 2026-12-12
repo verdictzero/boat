@@ -30,35 +30,109 @@ for c in holes:
     black = black.difference(Point(c).buffer(HOLE_D / 2 + HOLE_CLEAR, quad_segs=24))
 black = black.simplify(0.01)
 
-d = ezdxf.new('R2010'); d.units = ezdxf.units.MM; m = d.modelspace()
-d.layers.add('CUT', color=1); d.layers.add('ENGRAVE', color=7)
-b = math.tan(math.pi / 8)   # bulge for a 90-degree arc
-m.add_lwpolyline([(R, 0, 0), (W - R, 0, b), (W, R, 0), (W, H - R, b), (W - R, H, 0), (R, H, b), (0, H - R, 0), (0, R, b)],
-                 format='xyb', close=True, dxfattribs={'layer': 'CUT'})
-for c in holes:
-    m.add_circle(c, HOLE_D / 2, dxfattribs={'layer': 'CUT'})
-n = 0
-for g in getattr(black, 'geoms', [black]):
-    for ring in [g.exterior] + list(g.interiors):
-        m.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={'layer': 'ENGRAVE'}); n += 1
-d.saveas('caution_panel.dxf')
-print('engrave regions:', len(getattr(black, 'geoms', [black])), 'closed paths:', n)
-print('clear area inside border: %.1f x %.1f mm' % (W - 2 * B_IN, H - 2 * B_IN))
+
+# ---------- content: schematic of the control panel with its buttons ----------
+import os, numpy as np
+from ezdxf import path as ep
+from shapely.geometry import LineString
+PANEL_DXF = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'panel', 'panel_assembled.dxf')
+PW, PH = 24.75 * 25.4, 9.125 * 25.4            # control panel, as drawn (long axis horizontal)
+SXP, SYP = PH / 236.5, PW / 636.0              # same per-axis scaling as panel/make_panel.py
+pm = lambda p: (p[1] * SYP, p[0] * SXP)        # photo frame -> drawn frame
+BUTTONS = sorted(pm(p) for p in [(208.5, 56.5), (208.5, 107.0), (143.0, 401.3), (128.8, 359.6)])
+BUTTON_D = 25.4
+EXTRAS = [(pm((115.5, 250.5)), 28.0)] + [(pm(p), 4.0) for p in [(94.5, 291), (137.5, 291), (94.5, 209.5), (137.5, 209.5)]]
+
+SHOW_SEAMS = False                             # draw the panel as one contiguous piece
+DIAG_W = 89.0                                  # drawn width of the schematic on the sign
+K = DIAG_W / PW
+OX, OY = (W - DIAG_W) / 2, (H - PH * K) / 2    # centred in the clear area
+tp = lambda p: (OX + p[0] * K, OY + p[1] * K)
+
+src = ezdxf.readfile(PANEL_DXF).modelspace()
+polys = []
+for e in src.query('LWPOLYLINE'):
+    polys.append(Polygon([(v.x, v.y) for v in ep.make_path(e).flattening(0.05)]))
+# pieces -> one outline with the cutouts as holes
+shell = [p for p in polys if p.area > 20000]
+whole = unary_union([p.buffer(0.01) for p in shell]).buffer(-0.01)
+seams = [LineString([(PW / 3 * i, -1), (PW / 3 * i, PH + 1)]).intersection(whole) for i in (1, 2)]
+
+def lines_of(g):
+    for part in getattr(g, 'geoms', [g]):
+        if part.geom_type == 'LineString' and part.length > 0.5:
+            yield [tp(c) for c in part.coords]
+
+def build(highlight=None, name='caution_panel'):
+    d = ezdxf.new('R2010'); d.units = ezdxf.units.MM; m = d.modelspace()
+    d.layers.add('CUT', color=1); d.layers.add('ENGRAVE', color=7); d.layers.add('SCORE', color=5)
+    b = math.tan(math.pi / 8)   # bulge for a 90-degree arc
+    m.add_lwpolyline([(R, 0, 0), (W - R, 0, b), (W, R, 0), (W, H - R, b), (W - R, H, 0), (R, H, b), (0, H - R, 0), (0, R, b)],
+                     format='xyb', close=True, dxfattribs={'layer': 'CUT'})
+    for c in holes:
+        m.add_circle(c, HOLE_D / 2, dxfattribs={'layer': 'CUT'})
+    for g in getattr(black, 'geoms', [black]):
+        for ring in [g.exterior] + list(g.interiors):
+            m.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={'layer': 'ENGRAVE'})
+    score, fills, circles = [], [], []
+    if highlight is not None:
+        for g in getattr(whole, 'geoms', [whole]):
+            for ring in [g.exterior] + list(g.interiors):
+                score.append(([tp(c) for c in ring.coords][:-1], True))
+        if SHOW_SEAMS:
+            for s_ in seams:
+                score += [(pts, False) for pts in lines_of(s_)]
+        for c, dia in EXTRAS:
+            circles.append((tp(c), dia / 2 * K, 'SCORE'))
+        for i, c in enumerate(BUTTONS):
+            if i == highlight:
+                fills.append((tp(c), BUTTON_D / 2 * K))            # solid engraved disc
+                circles.append((tp(c), BUTTON_D / 2 * K, 'ENGRAVE'))
+                circles.append((tp(c), BUTTON_D / 2 * K + 1.6, 'SCORE'))  # halo ring
+            else:
+                circles.append((tp(c), BUTTON_D / 2 * K, 'SCORE'))
+        for pts, closed in score:
+            m.add_lwpolyline(pts, close=closed, dxfattribs={'layer': 'SCORE'})
+        for c, r, layer in circles:
+            m.add_circle(c, r, dxfattribs={'layer': layer})
+    d.saveas(name + '.dxf')
+    return score, fills, circles
 
 import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.path import Path
 from matplotlib.patches import PathPatch, Circle
-fig, ax = plt.subplots(figsize=(5, 7.3))
-def patch(poly, **kw):
-    v, c = [], []
-    for ring in [poly.exterior] + list(poly.interiors):
-        pts = list(ring.coords); v += pts; c += [Path.MOVETO] + [Path.LINETO] * (len(pts) - 2) + [Path.CLOSEPOLY]
-    ax.add_patch(PathPatch(Path(v, c), **kw))
-patch(panel, fc='white', ec='red', lw=1.2)
-for g in getattr(black, 'geoms', [black]):
-    patch(g, fc='black', ec='none')
-for c in holes:
-    ax.add_patch(Circle(c, HOLE_D / 2, fc='#dddddd', ec='red', lw=1.2))
-ax.set_xlim(-5, W + 5); ax.set_ylim(-5, H + 5); ax.set_aspect('equal'); ax.axis('off')
-fig.savefig('caution_panel.png', dpi=170, bbox_inches='tight', facecolor='#f4f4f4')
+
+def draw(ax, content):
+    def patch(poly, **kw):
+        v, c = [], []
+        for ring in [poly.exterior] + list(poly.interiors):
+            pts = list(ring.coords); v += pts; c += [Path.MOVETO] + [Path.LINETO] * (len(pts) - 2) + [Path.CLOSEPOLY]
+        ax.add_patch(PathPatch(Path(v, c), **kw))
+    patch(panel, fc='white', ec='red', lw=1.2)
+    for g in getattr(black, 'geoms', [black]):
+        patch(g, fc='black', ec='none')
+    for c in holes:
+        ax.add_patch(Circle(c, HOLE_D / 2, fc='#dddddd', ec='red', lw=1.2))
+    score, fills, circles = content
+    for pts, closed in score:
+        q = np.array(pts + pts[:1] if closed else pts); ax.plot(q[:, 0], q[:, 1], color='#1f4fd0', lw=0.9)
+    for c, r in fills:
+        ax.add_patch(Circle(c, r, fc='black', ec='none', zorder=5))
+    for c, r, layer in circles:
+        if layer == 'SCORE':
+            ax.add_patch(Circle(c, r, fill=False, ec='#1f4fd0', lw=0.9))
+    ax.set_xlim(-5, W + 5); ax.set_ylim(-5, H + 5); ax.set_aspect('equal'); ax.axis('off')
+
+variants = [(None, 'caution_panel')] + [(i, 'caution_panel_button_%d' % (i + 1)) for i in range(len(BUTTONS))]
+contents = []
+for hl, name in variants:
+    content = build(hl, name); contents.append(content)
+    fig, ax = plt.subplots(figsize=(5, 7.3)); draw(ax, content)
+    fig.savefig(name + '.png', dpi=170, bbox_inches='tight', facecolor='#f4f4f4'); plt.close(fig)
+fig, axs = plt.subplots(1, 4, figsize=(16, 6.2))
+for ax, content, (hl, name) in zip(axs, contents[1:], variants[1:]):
+    draw(ax, content); ax.set_title('Button %d' % (hl + 1), fontsize=12)
+fig.savefig('caution_panel_buttons_overview.png', dpi=110, bbox_inches='tight', facecolor='#f4f4f4')
+print('schematic %.1f x %.1f mm, scale 1:%.2f, button drawn at %.2f mm dia' % (DIAG_W, PH * K, 1 / K, BUTTON_D * K))
+print('buttons (drawn frame, mm):', [tuple(round(v, 1) for v in b_) for b_ in BUTTONS])
