@@ -87,7 +87,7 @@ def schematic(ox, oy, k, highlight, min_halo=0.0):
 
 def text_polys(s, x, y, cap, font=None, weight='normal'):
     """Outline polygons for s with its baseline starting at (x, y) and the given cap height. Returns (polys, width)."""
-    fp = FontProperties(fname=font) if font else FontProperties(family='DejaVu Sans', weight=weight)
+    fp = FontProperties(fname=font) if font else FontProperties(family='DejaVu Serif', weight=weight)
     ref = TextPath((0, 0), 'H', size=100, prop=fp).get_extents().height
     sc = cap / ref
     tpth = TextPath((0, 0), s, size=100, prop=fp)
