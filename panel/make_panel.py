@@ -106,8 +106,8 @@ def save_tight(d, path):
     from ezdxf import bbox as _bb
     e = _bb.extents(d.modelspace())
     lo = (round(e.extmin.x, 6) + 0.0, round(e.extmin.y, 6) + 0.0); hi = (round(e.extmax.x, 6), round(e.extmax.y, 6))
-    d.header['$EXTMIN'] = (*lo, 0); d.header['$EXTMAX'] = (*hi, 0)
-    d.header['$LIMMIN'] = lo; d.header['$LIMMAX'] = hi
+    msp = d.modelspace()          # ezdxf writes the header values from the modelspace layout on save
+    msp.reset_extents((*lo, 0), (*hi, 0)); msp.reset_limits(lo, hi)
     d.saveas(path)
 
 def new_doc():
