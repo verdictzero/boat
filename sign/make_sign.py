@@ -35,37 +35,83 @@ black = black.simplify(0.01)
 import os, numpy as np
 from ezdxf import path as ep
 from shapely.geometry import LineString
-PANEL_DXF = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'panel', 'panel_assembled.dxf')
+import matplotlib; matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.path import Path
+from matplotlib.patches import PathPatch, Circle
+from matplotlib.textpath import TextPath
+from matplotlib.font_manager import FontProperties
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PANEL_DXF = os.path.join(HERE, '..', 'panel', 'panel_assembled.dxf')
+TITLE_FONT = os.environ.get('TITLE_FONT', '/root/.claude/uploads/0ae2e902-38cc-54ad-8f80-5b660ea5738a/e2a70b2e-vestigial_pancake.ttf')
 PW, PH = 24.75 * 25.4, 9.125 * 25.4            # control panel, as drawn (long axis horizontal)
 SXP, SYP = PH / 236.5, PW / 636.0              # same per-axis scaling as panel/make_panel.py
 pm = lambda p: (p[1] * SYP, p[0] * SXP)        # photo frame -> drawn frame
 BUTTONS = sorted(pm(p) for p in [(208.5, 56.5), (208.5, 107.0), (143.0, 401.3), (128.8, 359.6)])
 BUTTON_D = 25.4
-STICK, STICK_D = pm((115.5, 250.5)), 28.0     # stick hole (its mounting bolts are not drawn)
-ARROW_R0, ARROW_R1 = 4.4, 9.0                  # arrows run between these radii from the stick centre (sign mm)
+STICK, STICK_D = pm((115.5, 250.5)), 28.0      # stick hole (its mounting bolts are not drawn)
+K0 = 89.0 / PW                                 # reference scale the highlight sizes below were tuned at
+HALO, ARROW_R0, ARROW_R1 = 1.6, 4.4, 9.0       # halo offset; arrows run between these radii (mm at K0)
 ARROW_SHAFT, ARROW_HEAD_W, ARROW_HEAD_L = 0.8, 2.2, 2.2
 
-SHOW_SEAMS = False                             # draw the panel as one contiguous piece
-DIAG_W = 89.0                                  # drawn width of the schematic on the sign
-K = DIAG_W / PW
-OX, OY = (W - DIAG_W) / 2, (H - PH * K) / 2    # centred in the clear area
-tp = lambda p: (OX + p[0] * K, OY + p[1] * K)
-
 src = ezdxf.readfile(PANEL_DXF).modelspace()
-polys = []
-for e in src.query('LWPOLYLINE'):
-    polys.append(Polygon([(v.x, v.y) for v in ep.make_path(e).flattening(0.05)]))
-# pieces -> one outline with the cutouts as holes
-shell = [p for p in polys if p.area > 20000]
-whole = unary_union([p.buffer(0.01) for p in shell]).buffer(-0.01)
-seams = [LineString([(PW / 3 * i, -1), (PW / 3 * i, PH + 1)]).intersection(whole) for i in (1, 2)]
+shell = [Polygon([(v.x, v.y) for v in ep.make_path(e).flattening(0.05)]) for e in src.query('LWPOLYLINE')]
+whole = unary_union([p.buffer(0.01) for p in shell if p.area > 20000]).buffer(-0.01)   # one contiguous outline
 
-def lines_of(g):
-    for part in getattr(g, 'geoms', [g]):
-        if part.geom_type == 'LineString' and part.length > 0.5:
-            yield [tp(c) for c in part.coords]
+def schematic(ox, oy, k, highlight, min_halo=0.0):
+    """Control-panel drawing with lower-left at (ox, oy), scale k. highlight: button index or 'stick'."""
+    tp = lambda p: (ox + p[0] * k, oy + p[1] * k)
+    f = k / K0; halo = max(HALO * f, min_halo)
+    score, fills, circles, polys = [], [], [], []
+    for g in getattr(whole, 'geoms', [whole]):
+        for ring in [g.exterior] + list(g.interiors):
+            score.append(([tp(c) for c in ring.coords][:-1], True))
+    sc_, sr = tp(STICK), STICK_D / 2 * k
+    if highlight == 'stick':
+        fills.append((sc_, sr)); circles.append((sc_, sr + halo, 'SCORE'))
+        for i in range(8):
+            a = i * math.pi / 4; ux, uy = math.cos(a), math.sin(a); vx, vy = -uy, ux
+            P = lambda r, o: (sc_[0] + ux * r * f + vx * o * f, sc_[1] + uy * r * f + vy * o * f)
+            rb = ARROW_R1 - ARROW_HEAD_L
+            polys.append([P(ARROW_R0, -ARROW_SHAFT / 2), P(rb, -ARROW_SHAFT / 2), P(rb, -ARROW_HEAD_W / 2), P(ARROW_R1, 0),
+                          P(rb, ARROW_HEAD_W / 2), P(rb, ARROW_SHAFT / 2), P(ARROW_R0, ARROW_SHAFT / 2)])
+    else:
+        circles.append((sc_, sr, 'SCORE'))
+    for i, c in enumerate(BUTTONS):
+        if i == highlight:
+            fills.append((tp(c), BUTTON_D / 2 * k)); circles.append((tp(c), BUTTON_D / 2 * k + halo, 'SCORE'))
+        else:
+            circles.append((tp(c), BUTTON_D / 2 * k, 'SCORE'))
+    return dict(score=score, fills=fills, circles=circles, polys=polys)
 
-def build(highlight=None, name='caution_panel'):
+def text_polys(s, x, y, cap, font=None, weight='normal'):
+    """Outline polygons for s with its baseline starting at (x, y) and the given cap height. Returns (polys, width)."""
+    fp = FontProperties(fname=font) if font else FontProperties(family='DejaVu Sans', weight=weight)
+    ref = TextPath((0, 0), 'H', size=100, prop=fp).get_extents().height
+    sc = cap / ref
+    tpth = TextPath((0, 0), s, size=100, prop=fp)
+    polys = [[(x + px * sc, y + py * sc) for px, py in poly] for poly in tpth.to_polygons(closed_only=True) if len(poly) > 3]
+    return polys, tpth.get_extents().x1 * sc
+
+def wrap(s, cap, width, **kw):
+    lines, cur = [], ''
+    for word in s.split():
+        t = (cur + ' ' + word).strip()
+        if cur and text_polys(t, 0, 0, cap, **kw)[1] > width:
+            lines.append(cur); cur = word
+        else:
+            cur = t
+    return lines + [cur]
+
+def merge(*parts):
+    out = dict(score=[], fills=[], circles=[], polys=[])
+    for p in parts:
+        for key in out:
+            out[key] += p.get(key, [])
+    return out
+
+def build(content, name):
     d = ezdxf.new('R2010'); d.units = ezdxf.units.MM; m = d.modelspace()
     d.layers.add('CUT', color=1); d.layers.add('ENGRAVE', color=7); d.layers.add('SCORE', color=5)
     b = math.tan(math.pi / 8)   # bulge for a 90-degree arc
@@ -76,78 +122,81 @@ def build(highlight=None, name='caution_panel'):
     for g in getattr(black, 'geoms', [black]):
         for ring in [g.exterior] + list(g.interiors):
             m.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={'layer': 'ENGRAVE'})
-    score, fills, circles, arrows = [], [], [], []
-    if highlight is not None:
-        for g in getattr(whole, 'geoms', [whole]):
-            for ring in [g.exterior] + list(g.interiors):
-                score.append(([tp(c) for c in ring.coords][:-1], True))
-        if SHOW_SEAMS:
-            for s_ in seams:
-                score += [(pts, False) for pts in lines_of(s_)]
-        sc_, sr = tp(STICK), STICK_D / 2 * K
-        if highlight == 'stick':
-            fills.append((sc_, sr)); circles.append((sc_, sr, 'ENGRAVE')); circles.append((sc_, sr + 1.6, 'SCORE'))
-            for k in range(8):
-                a = k * math.pi / 4; ux, uy = math.cos(a), math.sin(a); vx, vy = -uy, ux
-                P = lambda r, o: (sc_[0] + ux * r + vx * o, sc_[1] + uy * r + vy * o)
-                rb = ARROW_R1 - ARROW_HEAD_L
-                arrows.append([P(ARROW_R0, -ARROW_SHAFT / 2), P(rb, -ARROW_SHAFT / 2), P(rb, -ARROW_HEAD_W / 2), P(ARROW_R1, 0),
-                               P(rb, ARROW_HEAD_W / 2), P(rb, ARROW_SHAFT / 2), P(ARROW_R0, ARROW_SHAFT / 2)])
-        else:
-            circles.append((sc_, sr, 'SCORE'))
-        for i, c in enumerate(BUTTONS):
-            if i == highlight:
-                fills.append((tp(c), BUTTON_D / 2 * K))            # solid engraved disc
-                circles.append((tp(c), BUTTON_D / 2 * K, 'ENGRAVE'))
-                circles.append((tp(c), BUTTON_D / 2 * K + 1.6, 'SCORE'))  # halo ring
-            else:
-                circles.append((tp(c), BUTTON_D / 2 * K, 'SCORE'))
-        for pts, closed in score:
-            m.add_lwpolyline(pts, close=closed, dxfattribs={'layer': 'SCORE'})
-        for c, r, layer in circles:
-            m.add_circle(c, r, dxfattribs={'layer': layer})
-        for pts in arrows:
-            m.add_lwpolyline(pts, close=True, dxfattribs={'layer': 'ENGRAVE'})
-    d.saveas(name + '.dxf')
-    return score, fills, circles, arrows
-
-import matplotlib; matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-from matplotlib.path import Path
-from matplotlib.patches import PathPatch, Circle
+    for pts, closed in content['score']:
+        m.add_lwpolyline(pts, close=closed, dxfattribs={'layer': 'SCORE'})
+    for c, r, layer in content['circles']:
+        m.add_circle(c, r, dxfattribs={'layer': layer})
+    for c, r in content['fills']:
+        m.add_circle(c, r, dxfattribs={'layer': 'ENGRAVE'})
+    for pts in content['polys']:
+        m.add_lwpolyline(pts, close=True, dxfattribs={'layer': 'ENGRAVE'})
+    d.saveas(os.path.join(HERE, name + '.dxf'))
+    assert not ezdxf.readfile(os.path.join(HERE, name + '.dxf')).audit().errors
 
 def draw(ax, content):
-    def patch(poly, **kw):
+    def patch(rings, **kw):
         v, c = [], []
-        for ring in [poly.exterior] + list(poly.interiors):
-            pts = list(ring.coords); v += pts; c += [Path.MOVETO] + [Path.LINETO] * (len(pts) - 2) + [Path.CLOSEPOLY]
+        for pts in rings:
+            pts = list(pts); v += pts + pts[:1]; c += [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1) + [Path.CLOSEPOLY]
         ax.add_patch(PathPatch(Path(v, c), **kw))
-    patch(panel, fc='white', ec='red', lw=1.2)
+    patch([list(panel.exterior.coords)[:-1]], fc='white', ec='red', lw=1.2)
     for g in getattr(black, 'geoms', [black]):
-        patch(g, fc='black', ec='none')
+        patch([list(r.coords)[:-1] for r in [g.exterior] + list(g.interiors)], fc='black', ec='none')
     for c in holes:
         ax.add_patch(Circle(c, HOLE_D / 2, fc='#dddddd', ec='red', lw=1.2))
-    score, fills, circles, arrows = content
-    for pts in arrows:
-        ax.add_patch(plt.Polygon(pts, fc='black', ec='none', zorder=5))
-    for pts, closed in score:
-        q = np.array(pts + pts[:1] if closed else pts); ax.plot(q[:, 0], q[:, 1], color='#1f4fd0', lw=0.9)
-    for c, r in fills:
+    for pts, closed in content['score']:
+        q = np.array(pts + pts[:1] if closed else pts); ax.plot(q[:, 0], q[:, 1], color='#1f4fd0', lw=0.8)
+    for c, r in content['fills']:
         ax.add_patch(Circle(c, r, fc='black', ec='none', zorder=5))
-    for c, r, layer in circles:
-        if layer == 'SCORE':
-            ax.add_patch(Circle(c, r, fill=False, ec='#1f4fd0', lw=0.9))
+    for c, r, layer in content['circles']:
+        ax.add_patch(Circle(c, r, fill=False, ec='#1f4fd0', lw=0.8))
+    if content['polys']:
+        patch(content['polys'], fc='black', ec='none', zorder=5)
     ax.set_xlim(-5, W + 5); ax.set_ylim(-5, H + 5); ax.set_aspect('equal'); ax.axis('off')
 
-variants = [(None, 'caution_panel')] + [(i, 'caution_panel_button_%d' % (i + 1)) for i in range(len(BUTTONS))] + [('stick', 'caution_panel_stick')]
-contents = []
-for hl, name in variants:
-    content = build(hl, name); contents.append(content)
-    fig, ax = plt.subplots(figsize=(5, 7.3)); draw(ax, content)
-    fig.savefig(name + '.png', dpi=170, bbox_inches='tight', facecolor='#f4f4f4'); plt.close(fig)
-fig, axs = plt.subplots(1, 5, figsize=(20, 6.2))
-for ax, content, (hl, name) in zip(axs, contents[1:], variants[1:]):
-    draw(ax, content); ax.set_title('Stick' if hl == 'stick' else 'Button %d' % (hl + 1), fontsize=12)
-fig.savefig('caution_panel_buttons_overview.png', dpi=110, bbox_inches='tight', facecolor='#f4f4f4')
-print('schematic %.1f x %.1f mm, scale 1:%.2f, button drawn at %.2f mm dia' % (DIAG_W, PH * K, 1 / K, BUTTON_D * K))
-print('buttons (drawn frame, mm):', [tuple(round(v, 1) for v in b_) for b_ in BUTTONS])
+def save(content, name, figsize=(5, 7.3), dpi=170):
+    build(content, name)
+    fig, ax = plt.subplots(figsize=figsize); draw(ax, content)
+    fig.savefig(os.path.join(HERE, name + '.png'), dpi=dpi, bbox_inches='tight', facecolor='#f4f4f4'); plt.close(fig)
+
+# ---------- blank + single-control signs ----------
+EMPTY = merge()
+save(EMPTY, 'caution_panel')
+OXC, OYC = (W - 89.0) / 2, (H - PH * K0) / 2
+singles = [(i, 'caution_panel_button_%d' % (i + 1)) for i in range(4)] + [('stick', 'caution_panel_stick')]
+for hl, name in singles:
+    save(schematic(OXC, OYC, K0, hl), name)
+
+# ---------- instructions plaque ----------
+ITEMS = [('1.) START BUTTON', 'Inserts a coin and starts the game.', 0),
+         ('2.) EXIT BUTTON', 'Exits back to the launcher.', 1),
+         ('3.) JOYSTICK', 'Directional input for games.', 'stick'),
+         ('4.) A BUTTON', 'Action 1 input for games.', 2),
+         ('5.) B BUTTON', 'Action 2 input for games.', 3)]
+X0, X1 = B_IN + 3.5, W - B_IN - 3.5            # usable text column inside the inner stroke
+Y_TOP, Y_BOT = H - B_IN - 4.0, B_IN + 4.0
+TITLE_CAP, HEAD_CAP, BODY_CAP = 7.0, 3.2, 2.5
+SCH_W = 42.0; KS = SCH_W / PW; SCH_H = PH * KS
+parts = []
+tw = text_polys('INSTRUCTIONS', 0, 0, TITLE_CAP, font=TITLE_FONT)[1]
+if tw > X1 - X0:
+    TITLE_CAP *= (X1 - X0) / tw; tw = X1 - X0
+parts.append(dict(polys=text_polys('INSTRUCTIONS', (W - tw) / 2, Y_TOP - TITLE_CAP, TITLE_CAP, font=TITLE_FONT)[0]))
+rule_y = Y_TOP - TITLE_CAP - 3.0
+parts.append(dict(polys=[[(X0, rule_y), (X1, rule_y), (X1, rule_y - 0.6), (X0, rule_y - 0.6)]]))
+rows_top = rule_y - 0.6 - 3.5
+row_h = (rows_top - Y_BOT) / len(ITEMS)
+for n, (headline, body, hl) in enumerate(ITEMS):
+    top = rows_top - n * row_h
+    parts.append(dict(polys=text_polys(headline, X0, top - HEAD_CAP, HEAD_CAP, font=TITLE_FONT)[0]))
+    sch_y = top - HEAD_CAP - 2.2 - SCH_H
+    parts.append(schematic(X0, sch_y, KS, hl, min_halo=1.0))
+    tx = X0 + SCH_W + 3.5
+    lines = wrap(body, BODY_CAP, X1 - tx, weight='bold')
+    lh = BODY_CAP * 1.65
+    ty = sch_y + SCH_H / 2 + (len(lines) - 1) * lh / 2 - BODY_CAP / 2
+    for i, ln in enumerate(lines):
+        parts.append(dict(polys=text_polys(ln, tx, ty - i * lh, BODY_CAP, weight='bold')[0]))
+    assert sch_y >= Y_BOT - 0.01 - (row_h - (HEAD_CAP + 2.2 + SCH_H)), 'rows overflow'
+print('title cap height %.2f mm, row height %.2f mm, schematic %.1f x %.1f mm' % (TITLE_CAP, row_h, SCH_W, SCH_H))
+save(merge(*parts), 'caution_panel_instructions', figsize=(7.5, 11), dpi=150)
