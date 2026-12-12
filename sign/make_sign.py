@@ -168,11 +168,11 @@ for hl, name in singles:
     save(schematic(OXC, OYC, K0, hl), name)
 
 # ---------- instructions plaque ----------
-ITEMS = [('1.) START BUTTON', 'Inserts a coin and starts the game.', 0),
-         ('2.) EXIT BUTTON', 'Exits back to the launcher.', 1),
-         ('3.) JOYSTICK', 'Directional input for games.', 'stick'),
-         ('4.) A BUTTON', 'Action 1 input for games.', 2),
-         ('5.) B BUTTON', 'Action 2 input for games.', 3)]
+ITEMS = [('START BUTTON', 'Inserts a coin and starts the game.', 0),
+         ('EXIT BUTTON', 'Exits back to the launcher.', 1),
+         ('JOYSTICK', 'Directional input for games.', 'stick'),
+         ('A BUTTON', 'Action 1 input for games.', 2),
+         ('B BUTTON', 'Action 2 input for games.', 3)]
 X0, X1 = B_IN + 3.5, W - B_IN - 3.5            # usable text column inside the inner stroke
 Y_TOP, Y_BOT = H - B_IN - 4.0, B_IN + 4.0
 TITLE_CAP, HEAD_CAP, BODY_CAP = 7.0, 3.2, 2.5
